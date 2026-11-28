@@ -761,7 +761,7 @@ async function handleWalletChat(req, res, url) {
           return true;
         }
         const body = await readBody(req, 12000);
-        const kind = body.kind === "suggest" ? "suggest" : "plan";
+        const kind = body.kind === "suggest" ? "suggest" : body.kind === "title" ? "title" : "plan";
         const hint = String(body.text || "").trim().slice(0, 600);
         const projectLabel = String(body.projectLabel || "").trim().slice(0, 80);
         const existing = (Array.isArray(body.notes) ? body.notes : [])
@@ -790,11 +790,13 @@ async function handleWalletChat(req, res, url) {
                 "Return only a JSON array of 4 strings. Each string is one task, under 90 characters.",
                 "Do not repeat tasks already listed. No markdown, no preamble.",
               ].join(" ")
-            : [
-                "You write a Plan: concrete instructions another agent will follow to finish one note.",
-                "Plain text, 4 to 8 short lines. Name the deliverable and the checks.",
-                "Use the user's instructions when they gave any. Do not add a title or a code fence.",
-              ].join(" ");
+            : kind === "title"
+              ? "Name a chat for this task. Return only the title: 3 to 6 words, no quotes, no period."
+              : [
+                  "You write a Plan: concrete instructions another agent will follow to finish one note.",
+                  "Plain text, 4 to 8 short lines. Name the deliverable and the checks.",
+                  "Use the user's instructions when they gave any. Do not add a title or a code fence.",
+                ].join(" ");
         const user =
           kind === "suggest"
             ? [
@@ -807,7 +809,7 @@ async function handleWalletChat(req, res, url) {
             : [
                 projectLabel ? "Project: " + projectLabel : "",
                 "Note: " + (hint || "Untitled note"),
-                body.instructions ? "User instructions:\n" + String(body.instructions).slice(0, 1500) : "The user asked you to write the plan.",
+                body.instructions ? "User instructions:\n" + String(body.instructions).slice(0, 1500) : "",
               ]
                 .filter(Boolean)
                 .join("\n\n");
@@ -828,6 +830,9 @@ async function handleWalletChat(req, res, url) {
           }
           if (kind === "suggest") {
             json(res, 200, { suggestions: parseNoteSuggestions(answer), credit: refreshed });
+          } else if (kind === "title") {
+            const title = answer.split("\n")[0].replace(/^["']|["']$/g, "").replace(/[.]+$/, "").trim().slice(0, 60);
+            json(res, 200, { title: title || "Miles task", credit: refreshed });
           } else {
             json(res, 200, { plan: answer.slice(0, 2000), credit: refreshed });
           }
@@ -870,6 +875,28 @@ async function handleWalletChat(req, res, url) {
       return true;
     }
     json(res, 404, { error: "not found" });
+    return true;
+  }
+  if (req.method === "POST" && path === "/v1/conversations") {
+    const body = await readBody(req, 4000);
+    const title = String(body.title || "").trim().slice(0, 80);
+    if (!title) {
+      json(res, 400, { error: "Name the chat first." });
+      return true;
+    }
+    const projectId = String(body.projectId || "project").slice(0, 80);
+    const created = ensureConversation(wallet, {
+      conversationId: "",
+      projectId,
+      title,
+      mode: "agent",
+      model: "hamrin-1.0",
+    });
+    if (!created?.id) {
+      json(res, 503, { error: "The chat could not be opened." });
+      return true;
+    }
+    json(res, 200, { conversation: getConversation(wallet, created.id), dropped: created.dropped || [] });
     return true;
   }
   if (req.method === "GET" && path === "/v1/conversations") {

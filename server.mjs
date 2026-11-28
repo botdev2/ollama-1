@@ -5,7 +5,7 @@ import { appendTurn, archiveConversation, deleteConversation, ensureConversation
 import { chargeCredit, creditSnapshot, palmMonthTxs } from "./credits.mjs";
 import { otpCheck, otpNow } from "./palmOtp.mjs";
 import { claimQuest, questState, recordEvent, track } from "./quests.mjs";
-import { createNote, deleteNote, dueMilesNotes, listNotes, replaceDayNotes, updateNote } from "./notesStore.mjs";
+import { addWorkerRecord, createNote, deleteNote, dueMilesNotes, listNotes, listWorkerRecords, replaceDayNotes, updateNote } from "./notesStore.mjs";
 import { clipWorkspace, companionSystem, noteAdvice, noteSaid, noteSeen, noteWork, recall, spokenBit } from "./avatarMemory.mjs";
 import { parseAnonId, touchUser, userStats } from "./rootUsers.mjs";
 import { buildSystemPrompt, estimateTokens, extractThink, finalizeAnswer, stripThink, trimMessages } from "./harness.mjs";
@@ -754,6 +754,17 @@ async function handleWalletChat(req, res, url) {
         }
         json(res, 200, { notes: listNotes(wallet, day), day: day || new Date().toISOString().slice(0, 10) });
         return true;
+      }
+      if (path === "/v1/notes/team") {
+        if (req.method === "GET") {
+          json(res, 200, { records: listWorkerRecords(wallet) });
+          return true;
+        }
+        if (req.method === "POST") {
+          const body = await readBody(req, 8000);
+          json(res, 200, { record: addWorkerRecord(wallet, body) });
+          return true;
+        }
       }
       if (req.method === "POST" && path === "/v1/notes/draft") {
         if (!OLLAMA_API_KEY) {

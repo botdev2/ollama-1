@@ -27,6 +27,33 @@ try {
 } catch {
   /* the column is already there */
 }
+try {
+  db.exec("ALTER TABLE day_notes ADD COLUMN worker TEXT NOT NULL DEFAULT ''");
+} catch {
+  /* the column is already there */
+}
+db.exec(`
+  CREATE TABLE IF NOT EXISTS worker_records (
+    id TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    worker TEXT NOT NULL,
+    note_id TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT NOT NULL DEFAULT '',
+    conversation_title TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS worker_records_wallet ON worker_records (wallet, created_at);
+`);
+
+const WORKERS = new Set(["ada", "wren", "otto"]);
+
+function cleanWorker(value, milesRemind) {
+  const id = String(value || "").toLowerCase();
+  if (WORKERS.has(id)) return id;
+  return milesRemind ? "ada" : "";
+}
 
 function cleanPlan(value) {
   return String(value || "").trim().slice(0, 2000);
@@ -66,6 +93,7 @@ function shown(row) {
     conversationId: row.conversationId || "",
     conversationTitle: row.conversationTitle || "",
     milesRemind: Boolean(row.milesRemind),
+    worker: row.worker || "",
     remindAt: row.remindAt || null,
     plan: row.plan || "",
     createdAt: row.createdAt,
@@ -77,7 +105,7 @@ const SELECT = `
   SELECT id, day, text, part, done,
     project_id AS projectId, project_label AS projectLabel,
     conversation_id AS conversationId, conversation_title AS conversationTitle,
-    miles_remind AS milesRemind, remind_at AS remindAt, plan,
+    miles_remind AS milesRemind, worker, remind_at AS remindAt, plan,
     created_at AS createdAt, updated_at AS updatedAt
   FROM day_notes
 `;
@@ -123,15 +151,16 @@ export function createNote(wallet, body = {}) {
   const projectLabel = String(body.projectLabel || "").slice(0, 80);
   const conversationId = String(body.conversationId || "").slice(0, 80);
   const conversationTitle = String(body.conversationTitle || "").slice(0, 80);
-  const milesRemind = body.milesRemind ? 1 : 0;
+  const worker = cleanWorker(body.worker, body.milesRemind);
+  const milesRemind = worker ? 1 : 0;
   const remindAt = body.remindAt ? String(body.remindAt).slice(0, 40) : null;
   const plan = cleanPlan(body.plan);
   db.prepare(`
     INSERT INTO day_notes (
       id, wallet, day, text, part, done,
       project_id, project_label, conversation_id, conversation_title,
-      miles_remind, remind_at, plan, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      miles_remind, worker, remind_at, plan, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     noteId,
     wallet,
@@ -143,6 +172,7 @@ export function createNote(wallet, body = {}) {
     conversationId,
     conversationTitle,
     milesRemind,
+    worker,
     remindAt,
     plan,
     stamp,
@@ -168,7 +198,16 @@ export function updateNote(wallet, noteId, body = {}) {
     body.conversationId != null ? String(body.conversationId || "").slice(0, 80) : row.conversationId || "";
   const conversationTitle =
     body.conversationTitle != null ? String(body.conversationTitle || "").slice(0, 80) : row.conversationTitle || "";
-  const milesRemind = body.milesRemind != null ? (body.milesRemind ? 1 : 0) : row.milesRemind ? 1 : 0;
+  let milesRemind = body.milesRemind != null ? (body.milesRemind ? 1 : 0) : row.milesRemind ? 1 : 0;
+  let worker = body.worker != null ? cleanWorker(body.worker, false) : row.worker || "";
+  if (body.milesRemind === false || body.worker === "") {
+    worker = "";
+    milesRemind = 0;
+  } else if (worker) {
+    milesRemind = 1;
+  } else if (milesRemind) {
+    worker = "ada";
+  }
   let remindAt = row.remindAt || null;
   if (body.remindAt !== undefined) remindAt = body.remindAt ? String(body.remindAt).slice(0, 40) : null;
   const plan = body.plan != null ? cleanPlan(body.plan) : cleanPlan(row.plan);
@@ -177,7 +216,7 @@ export function updateNote(wallet, noteId, body = {}) {
     UPDATE day_notes SET
       text = ?, part = ?, done = ?,
       project_id = ?, project_label = ?, conversation_id = ?, conversation_title = ?,
-      miles_remind = ?, remind_at = ?, plan = ?, updated_at = ?
+      miles_remind = ?, worker = ?, remind_at = ?, plan = ?, updated_at = ?
     WHERE id = ? AND wallet = ?
   `).run(
     text,
@@ -188,6 +227,7 @@ export function updateNote(wallet, noteId, body = {}) {
     conversationId,
     conversationTitle,
     milesRemind,
+    worker,
     remindAt,
     plan,
     stamp,
@@ -212,8 +252,8 @@ export function replaceDayNotes(wallet, day, notes) {
     INSERT INTO day_notes (
       id, wallet, day, text, part, done,
       project_id, project_label, conversation_id, conversation_title,
-      miles_remind, remind_at, plan, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      miles_remind, worker, remind_at, plan, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const stamp = now();
   wipe.run(wallet, key);
@@ -231,7 +271,8 @@ export function replaceDayNotes(wallet, day, notes) {
       String(item.projectLabel || "").slice(0, 80),
       String(item.conversationId || "").slice(0, 80),
       String(item.conversationTitle || "").slice(0, 80),
-      item.milesRemind ? 1 : 0,
+      cleanWorker(item.worker, item.milesRemind) ? 1 : 0,
+      cleanWorker(item.worker, item.milesRemind),
       item.remindAt ? String(item.remindAt).slice(0, 40) : null,
       cleanPlan(item.plan),
       String(item.createdAt || stamp).slice(0, 40),
@@ -239,4 +280,65 @@ export function replaceDayNotes(wallet, day, notes) {
     );
   }
   return listNotes(wallet, key);
+}
+
+function shownRecord(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    worker: row.worker,
+    noteId: row.noteId || "",
+    text: row.text,
+    summary: row.summary || "",
+    conversationId: row.conversationId || "",
+    conversationTitle: row.conversationTitle || "",
+    createdAt: row.createdAt,
+  };
+}
+
+const SELECT_RECORD = `
+  SELECT id, worker, note_id AS noteId, text, summary,
+    conversation_id AS conversationId, conversation_title AS conversationTitle,
+    created_at AS createdAt
+  FROM worker_records
+`;
+
+export function listWorkerRecords(wallet) {
+  return db
+    .prepare(`${SELECT_RECORD} WHERE wallet = ? ORDER BY created_at DESC LIMIT 60`)
+    .all(wallet)
+    .map(shownRecord);
+}
+
+export function addWorkerRecord(wallet, body = {}) {
+  const worker = cleanWorker(body.worker, false);
+  if (!worker) {
+    const error = new Error("Assign the job to Ada, Wren, or Otto.");
+    error.status = 400;
+    throw error;
+  }
+  const text = String(body.text || "").trim().slice(0, 280);
+  if (!text) {
+    const error = new Error("A record needs the job it finished.");
+    error.status = 400;
+    throw error;
+  }
+  const recordId = id();
+  const stamp = now();
+  db.prepare(`
+    INSERT INTO worker_records (
+      id, wallet, worker, note_id, text, summary, conversation_id, conversation_title, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    recordId,
+    wallet,
+    worker,
+    String(body.noteId || "").slice(0, 40),
+    text,
+    String(body.summary || "").trim().slice(0, 400),
+    String(body.conversationId || "").slice(0, 80),
+    String(body.conversationTitle || "").slice(0, 80),
+    stamp,
+  );
+  return shownRecord(db.prepare(`${SELECT_RECORD} WHERE id = ?`).get(recordId));
 }

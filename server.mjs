@@ -820,10 +820,16 @@ async function handleWalletChat(req, res, url) {
           const answer = finalizeAnswer(result.answer).replace(/```[a-z]*\n?/gi, "").trim();
           const spent = result.tokens > 0 ? result.tokens : estimateTokens(system) + estimateTokens(user) + estimateTokens(answer);
           chargeCredit(wallet, spent, credit.windowAllowanceTokens);
+          let refreshed = credit;
+          try {
+            refreshed = await creditSnapshot(wallet);
+          } catch {
+            refreshed = credit;
+          }
           if (kind === "suggest") {
-            json(res, 200, { suggestions: parseNoteSuggestions(answer), credit: await creditSnapshot(wallet) });
+            json(res, 200, { suggestions: parseNoteSuggestions(answer), credit: refreshed });
           } else {
-            json(res, 200, { plan: answer.slice(0, 2000), credit: await creditSnapshot(wallet) });
+            json(res, 200, { plan: answer.slice(0, 2000), credit: refreshed });
           }
         } catch (error) {
           json(res, error.status || 502, { error: error.message || "Hamrin could not draft that." });

@@ -2,7 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const RPC = "https://0xrpc.io/eth";
+const RPCS = [
+  "https://0xrpc.io/eth",
+  "https://ethereum.publicnode.com",
+  "https://eth.drpc.org",
+];
+let rpcCursor = 0;
 const STAKING = "0x9131d68c27507d68120b5c6659ff974b10902a0d";
 const PALM = "0xf1df7305E4BAB3885caB5B1e4dFC338452a67891";
 const SEL = {
@@ -88,19 +93,27 @@ function padAddress(selector, address) {
 }
 
 async function ethCall(to, data) {
-  const response = await fetch(RPC, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
-    signal: AbortSignal.timeout(8000),
-  });
-  const body = await response.json();
-  if (!response.ok || body.error) {
-    const error = new Error("Could not read $PALM for this wallet.");
-    error.status = 503;
-    throw error;
+  const payload = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] });
+  for (let attempt = 0; attempt < RPCS.length; attempt += 1) {
+    const index = (rpcCursor + attempt) % RPCS.length;
+    try {
+      const response = await fetch(RPCS[index], {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        signal: AbortSignal.timeout(8000),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body.error || typeof body.result !== "string") continue;
+      rpcCursor = index;
+      return BigInt(body.result || "0x0");
+    } catch {
+      // The next host is tried. 0xrpc.io does not resolve from this container.
+    }
   }
-  return BigInt(body.result || "0x0");
+  const error = new Error("Could not read $PALM for this wallet.");
+  error.status = 503;
+  throw error;
 }
 
 function palmText(raw) {

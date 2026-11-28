@@ -313,7 +313,7 @@ export function listWorkerRecords(wallet) {
 export function addWorkerRecord(wallet, body = {}) {
   const worker = cleanWorker(body.worker, false);
   if (!worker) {
-    const error = new Error("Assign the job to Ada, Wren, or Otto.");
+    const error = new Error("Assign the job to a role.");
     error.status = 400;
     throw error;
   }

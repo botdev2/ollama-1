@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import http from "node:http";
 import { appendTurn, archiveConversation, deleteConversation, ensureConversation, getConversation, listConversations, MAX_CONVERSATIONS, priorMessages } from "./chatStore.mjs";
-import { chargeCredit, creditSnapshot, palmMonthTxs } from "./credits.mjs";
+import { chargeCredit, claimGift, creditSnapshot, palmMonthTxs } from "./credits.mjs";
 import { otpCheck, otpNow } from "./palmOtp.mjs";
 import { claimQuest, questState, recordEvent, track } from "./quests.mjs";
 import { addWorkerRecord, createNote, deleteNote, dueMilesNotes, listNotes, listWorkerRecords, replaceDayNotes, updateNote } from "./notesStore.mjs";
@@ -696,6 +696,7 @@ async function handleWalletChat(req, res, url) {
     path === "/v1/web/search" ||
     path === "/v1/web/fetch" ||
     path === "/v1/credits" ||
+    path === "/v1/credits/gift" ||
     path === "/v1/quests" ||
     path.startsWith("/v1/quests/") ||
     path === "/v1/notes" ||
@@ -710,6 +711,16 @@ async function handleWalletChat(req, res, url) {
   const wallet = await verifiedWallet(req);
   if (!wallet || !claimed || wallet !== claimed) {
     json(res, 401, { error: "Sign in with the connected wallet before using Hamrin 1.0." });
+    return true;
+  }
+  if (req.method === "POST" && path === "/v1/credits/gift") {
+    try {
+      const body = await readBody(req, 2000);
+      const result = claimGift(wallet, String(body.kind || ""));
+      json(res, 200, { ...result, credit: await creditSnapshot(wallet) });
+    } catch (error) {
+      json(res, error.status || 503, { error: error.message || "That gift could not be claimed." });
+    }
     return true;
   }
   if (req.method === "GET" && path === "/v1/credits") {

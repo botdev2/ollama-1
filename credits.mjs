@@ -45,6 +45,12 @@ db.exec(`
     granted INTEGER NOT NULL DEFAULT 0,
     used INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS glm_gifts (
+    wallet TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    claimed_at TEXT NOT NULL,
+    PRIMARY KEY (wallet, kind)
+  );
 `);
 
 export function database() {
@@ -56,6 +62,39 @@ function bonusRow(wallet) {
   const row = db.prepare("SELECT granted, used FROM glm_bonus WHERE wallet = ?").get(wallet);
   const granted = row ? Number(row.granted) || 0 : 0;
   return { granted, used: Math.min(granted, row ? Number(row.used) || 0 : 0) };
+}
+
+// One credit, claimed once per wallet. It lands in the bonus pool, so it does not reset.
+export const GIFT_KIND = "christmas-2026";
+const GIFT_CREDITS = 1;
+
+export function giftStatus(address) {
+  const wallet = String(address || "").toLowerCase();
+  const row = db.prepare("SELECT claimed_at AS claimedAt FROM glm_gifts WHERE wallet = ? AND kind = ?").get(wallet, GIFT_KIND);
+  return {
+    id: GIFT_KIND,
+    title: "Christmas gift",
+    credits: GIFT_CREDITS,
+    claimed: !!row,
+    claimedAt: row?.claimedAt || "",
+  };
+}
+
+export function claimGift(address, kind) {
+  const wallet = String(address || "").toLowerCase();
+  if (String(kind || GIFT_KIND) !== GIFT_KIND) {
+    const error = new Error("That gift is not available.");
+    error.status = 404;
+    throw error;
+  }
+  const inserted = db.prepare("INSERT OR IGNORE INTO glm_gifts (wallet, kind, claimed_at) VALUES (?, ?, ?)").run(
+    wallet,
+    GIFT_KIND,
+    new Date().toISOString(),
+  );
+  if (inserted.changes !== 1) return { granted: false, gift: giftStatus(wallet) };
+  grantBonus(wallet, Number(TOKENS_PER_CREDIT) * GIFT_CREDITS);
+  return { granted: true, credits: GIFT_CREDITS, gift: giftStatus(wallet) };
 }
 
 export function grantBonus(address, tokens) {
@@ -391,6 +430,7 @@ export async function creditSnapshot(address) {
       used: asCredits(bonus.used),
       remaining: asCredits(bonus.granted - bonus.used),
     },
+    gift: giftStatus(wallet),
     startsAt: new Date(period.startsAt).toISOString(),
     resetsAt: new Date(period.resetsAt).toISOString(),
     palmPerCredit: Number(PALM_PER_CREDIT),

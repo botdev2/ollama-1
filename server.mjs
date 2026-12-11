@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { timingSafeEqual, randomBytes } from "node:crypto";
 import http from "node:http";
-import { appendTurn, archiveConversation, deleteConversation, ensureConversation, getConversation, listConversations, MAX_CONVERSATIONS, priorMessages } from "./chatStore.mjs";
+import { appendTurn, archiveConversation, deleteAllConversations, deleteConversation, ensureConversation, getConversation, listConversations, MAX_CONVERSATIONS, priorMessages } from "./chatStore.mjs";
 import { chargeCredit, claimGift, creditSnapshot, palmMonthTxs } from "./credits.mjs";
 import { otpCheck, otpNow } from "./palmOtp.mjs";
 import { claimQuest, questState, recordEvent, track } from "./quests.mjs";
@@ -921,6 +921,10 @@ async function handleWalletChat(req, res, url) {
     json(res, 200, { conversation: getConversation(wallet, created.id), dropped: created.dropped || [] });
     return true;
   }
+  if (req.method === "DELETE" && path === "/v1/conversations") {
+    json(res, 200, { ok: true, removed: deleteAllConversations(wallet) });
+    return true;
+  }
   if (req.method === "GET" && path === "/v1/conversations") {
     const listed = listConversations(wallet);
     json(res, 200, {
@@ -1139,7 +1143,7 @@ const server = http.createServer(async (req, res) => {
       res.end(page);
       return;
     }
-    if (url.pathname === "/v1/glm" || url.pathname === "/v1/credits" || url.pathname === "/v1/conversations" || url.pathname.startsWith("/v1/conversations/") || url.pathname === "/v1/chat/turn" || url.pathname === "/v1/autoprompt" || url.pathname === "/v1/web/search" || url.pathname === "/v1/web/fetch" || url.pathname === "/v1/quests" || url.pathname.startsWith("/v1/quests/") || url.pathname === "/v1/notes" || url.pathname.startsWith("/v1/notes/") || url.pathname.startsWith("/v1/palm-id/") || url.pathname === "/v1/stats/users" || url.pathname === "/v1/presence" || url.pathname === "/v1/avatar/watch" || url.pathname === "/v1/avatar/memory") {
+    if (url.pathname === "/v1/glm" || url.pathname === "/v1/credits" || url.pathname === "/v1/credits/gift" || url.pathname === "/v1/conversations" || url.pathname.startsWith("/v1/conversations/") || url.pathname === "/v1/chat/turn" || url.pathname === "/v1/autoprompt" || url.pathname === "/v1/web/search" || url.pathname === "/v1/web/fetch" || url.pathname === "/v1/quests" || url.pathname.startsWith("/v1/quests/") || url.pathname === "/v1/notes" || url.pathname.startsWith("/v1/notes/") || url.pathname.startsWith("/v1/palm-id/") || url.pathname === "/v1/stats/users" || url.pathname === "/v1/presence" || url.pathname === "/v1/avatar/watch" || url.pathname === "/v1/avatar/memory") {
       if (req.method === "OPTIONS") {
         const allowed = glmCors(req, res);
         res.writeHead(allowed ? 204 : 403);

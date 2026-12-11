@@ -140,6 +140,17 @@ export function priorMessages(conversationId) {
   `).all(conversationId).map((row) => ({ role: row.role, content: row.text }));
 }
 
+export function deleteAllConversations(wallet) {
+  const rows = db.prepare("SELECT id FROM conversations WHERE wallet = ? AND project_id != ?").all(wallet, AVATAR_PROJECT);
+  const dropTurns = db.prepare("DELETE FROM turns WHERE conversation_id = ?");
+  const dropChat = db.prepare("DELETE FROM conversations WHERE id = ?");
+  for (const row of rows) {
+    dropTurns.run(row.id);
+    dropChat.run(row.id);
+  }
+  return rows.length;
+}
+
 export function deleteConversation(wallet, conversationId) {
   const row = db.prepare("SELECT id FROM conversations WHERE id = ? AND wallet = ?").get(conversationId, wallet);
   if (!row) return false;
